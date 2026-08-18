@@ -161,7 +161,7 @@ git push
 
 Tags geradas para `1.2.3`: `1.2.3`, `1.2`, `1`, `latest`.
 Versões de pré-lançamento (`1.3.0-beta.1`) publicam **somente** a tag exata, sem mexer no `latest`.
-Também dá para publicar manualmente em *Actions → Publicar no Docker Hub → Run workflow* marcando **force**.
+Também dá para publicar manualmente em *Actions → Publish to Docker Hub → Run workflow* marcando **force**.
 
 **Usando a imagem publicada** em vez de compilar local — troque no `docker-compose.yml`:
 

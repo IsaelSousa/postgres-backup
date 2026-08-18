@@ -1,6 +1,6 @@
 {
   "name": "pg-backup",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Backup agendado de PostgreSQL com interface web, rodando em Docker",
   "type": "module",
   "main": "src/server.js",
