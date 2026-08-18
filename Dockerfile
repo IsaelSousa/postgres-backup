@@ -22,7 +22,9 @@ COPY public ./public
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
-ENV NODE_ENV=production \
+ARG APP_VERSION=dev
+ENV APP_VERSION=${APP_VERSION} \
+    NODE_ENV=production \
     PORT=8080 \
     DATA_DIR=/data \
     BACKUP_DIR=/backups \

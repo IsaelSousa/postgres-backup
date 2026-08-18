@@ -1,0 +1,152 @@
+name: Publicar no Docker Hub
+
+# Publica somente quando a versao do package.json muda de um commit para o outro.
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Publicar mesmo sem mudanca de versao
+        type: boolean
+        default: false
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  versao:
+    name: Conferir versao do package.json
+    runs-on: ubuntu-latest
+    outputs:
+      publicar: ${{ steps.check.outputs.publicar }}
+      version: ${{ steps.check.outputs.version }}
+      anterior: ${{ steps.check.outputs.anterior }}
+      estavel: ${{ steps.check.outputs.estavel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - id: check
+        shell: bash
+        run: |
+          nova=$(jq -r '.version // empty' package.json)
+          if [ -z "$nova" ]; then
+            echo "::error::package.json sem campo version"
+            exit 1
+          fi
+
+          anterior=""
+          if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            anterior=$(git show HEAD~1:package.json 2>/dev/null | jq -r '.version // empty' || true)
+          fi
+
+          publicar=false
+          motivo="versao inalterada ($nova)"
+          if [ "${{ inputs.force }}" = "true" ]; then
+            publicar=true
+            motivo="execucao manual com force"
+          elif [ -z "$anterior" ]; then
+            publicar=true
+            motivo="primeiro commit com package.json ($nova)"
+          elif [ "$nova" != "$anterior" ]; then
+            publicar=true
+            motivo="versao mudou: $anterior -> $nova"
+          fi
+
+          estavel=false
+          if echo "$nova" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            estavel=true
+          fi
+
+          {
+            echo "version=$nova"
+            echo "anterior=$anterior"
+            echo "publicar=$publicar"
+            echo "estavel=$estavel"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "## Versao $nova" >> "$GITHUB_STEP_SUMMARY"
+          echo "- anterior: ${anterior:-nenhuma}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- publicar: $publicar ($motivo)" >> "$GITHUB_STEP_SUMMARY"
+
+  publicar:
+    name: Build e push da imagem
+    needs: versao
+    if: needs.versao.outputs.publicar == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Montar nome e tags da imagem
+        id: meta
+        shell: bash
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          IMAGE_NAME: ${{ vars.DOCKERHUB_IMAGE || 'pg-backup' }}
+          VERSION: ${{ needs.versao.outputs.version }}
+          ESTAVEL: ${{ needs.versao.outputs.estavel }}
+        run: |
+          if [ -z "$DOCKERHUB_USERNAME" ]; then
+            echo "::error::Configure os secrets DOCKERHUB_USERNAME e DOCKERHUB_TOKEN no repositorio"
+            exit 1
+          fi
+          imagem="$DOCKERHUB_USERNAME/$IMAGE_NAME"
+          tags="$imagem:$VERSION"
+          if [ "$ESTAVEL" = "true" ]; then
+            maior="${VERSION%%.*}"
+            menor="$(echo "$VERSION" | cut -d. -f1,2)"
+            tags="$tags,$imagem:$menor,$imagem:$maior,$imagem:latest"
+          else
+            echo "::notice::Versao de pre-release: publicando apenas a tag $VERSION"
+          fi
+          {
+            echo "imagem=$imagem"
+            echo "tags=$tags"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build e push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: ${{ vars.PLATFORMS || 'linux/amd64,linux/arm64' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            APP_VERSION=${{ needs.versao.outputs.version }}
+          labels: |
+            org.opencontainers.image.title=pg-backup
+            org.opencontainers.image.description=Backup agendado de PostgreSQL com interface web
+            org.opencontainers.image.version=${{ needs.versao.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+
+      - name: Atualizar descricao no Docker Hub
+        continue-on-error: true
+        uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ steps.meta.outputs.imagem }}
+          readme-filepath: ./README.md
+
+      - name: Resumo
+        shell: bash
+        run: |
+          echo "## Publicado" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ steps.meta.outputs.tags }}" | tr ',' '\n' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

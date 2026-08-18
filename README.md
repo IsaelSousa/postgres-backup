@@ -136,3 +136,37 @@ DATA_DIR=./data BACKUP_DIR=./backups AUTH_ENABLED=false npm start
 ```
 
 Precisa do `pg_dump` no `PATH` (ou aponte `PG_CLIENT_ROOT` para o diretório dos clients).
+
+## Publicação automática no Docker Hub
+
+O workflow [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml) publica a imagem
+**apenas quando a versão do `package.json` muda** em relação ao commit anterior (push em `main`/`master`).
+Se a versão não mudou, o job de build nem começa.
+
+**Configuração (uma vez):** em *Settings → Secrets and variables → Actions* do repositório:
+
+| Tipo | Nome | Valor |
+|---|---|---|
+| Secret | `DOCKERHUB_USERNAME` | seu usuário no Docker Hub |
+| Secret | `DOCKERHUB_TOKEN` | um *access token* criado em hub.docker.com → Account Settings → Personal access tokens |
+| Variable (opcional) | `DOCKERHUB_IMAGE` | nome do repositório na Hub (padrão: `pg-backup`) |
+| Variable (opcional) | `PLATFORMS` | padrão `linux/amd64,linux/arm64`; use só `linux/amd64` para builds mais rápidos |
+
+**Como lançar uma versão:**
+
+```bash
+npm version patch    # ou minor / major - atualiza o package.json
+git push
+```
+
+Tags geradas para `1.2.3`: `1.2.3`, `1.2`, `1`, `latest`.
+Versões de pré-lançamento (`1.3.0-beta.1`) publicam **somente** a tag exata, sem mexer no `latest`.
+Também dá para publicar manualmente em *Actions → Publicar no Docker Hub → Run workflow* marcando **force**.
+
+**Usando a imagem publicada** em vez de compilar local — troque no `docker-compose.yml`:
+
+```yaml
+services:
+  pg-backup:
+    image: SEU_USUARIO/pg-backup:latest   # remova a linha "build: ."
+```
