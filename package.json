@@ -1,0 +1,17 @@
+{
+  "name": "pg-backup",
+  "version": "1.0.0",
+  "description": "Backup agendado de PostgreSQL com interface web, rodando em Docker",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "cron-parser": "4.9.0",
+    "express": "4.21.2",
+    "node-cron": "3.0.3"
+  }
+}

@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>pg-backup</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<div id="login" class="login hidden">
+  <form class="login-card" id="login-form">
+    <div class="brand"><span class="brand-mark">🐘</span><h1>pg-backup</h1></div>
+    <p class="muted">Entre para gerenciar seus backups agendados.</p>
+    <label>Usuário<input id="login-user" autocomplete="username" required /></label>
+    <label>Senha<input id="login-pass" type="password" autocomplete="current-password" required /></label>
+    <button class="btn primary" type="submit">Entrar</button>
+    <p class="error" id="login-error"></p>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">🐘</span><h1>pg-backup</h1></div>
+    <div class="topbar-info" id="topbar-info"></div>
+    <div class="topbar-actions">
+      <button class="btn" id="btn-refresh" title="Atualizar">↻</button>
+      <button class="btn primary" id="btn-new">+ Novo backup</button>
+      <button class="btn ghost hidden" id="btn-logout">Sair</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Jobs de backup</h2>
+        <span class="muted" id="jobs-count"></span>
+      </div>
+      <div id="jobs" class="jobs"></div>
+      <div id="jobs-empty" class="empty hidden">
+        <p>Nenhum backup configurado ainda.</p>
+        <button class="btn primary" id="btn-new-empty">Criar o primeiro job</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Histórico de execuções</h2>
+        <button class="btn small ghost" id="btn-clear-filter">ver todos</button>
+      </div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr><th>Quando</th><th>Job</th><th>Origem</th><th>Status</th><th>Arquivo</th><th>Tamanho</th><th>Duração</th></tr>
+          </thead>
+          <tbody id="runs-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modal hidden" id="job-modal">
+  <div class="modal-card wide">
+    <header class="modal-head">
+      <h3 id="job-modal-title">Novo backup</h3>
+      <button class="icon-btn" data-close="job-modal">✕</button>
+    </header>
+    <form id="job-form" class="modal-body">
+      <input type="hidden" id="job-id" />
+
+      <div class="grid two">
+        <label>Nome do job
+          <input id="job-name" required placeholder="Ex.: Produção - Loja Virtual" />
+        </label>
+        <label>Fuso horário
+          <input id="job-timezone" placeholder="America/Sao_Paulo" />
+        </label>
+      </div>
+
+      <label>String de conexão
+        <input id="job-conn" placeholder="postgresql://usuario:senha@host:5432/banco?sslmode=require" />
+        <small class="muted" id="job-conn-hint">Aceita URL ou formato host=... dbname=... — a senha é gravada criptografada.</small>
+      </label>
+
+      <div class="row">
+        <button type="button" class="btn small" id="btn-test">Testar conexão</button>
+        <span id="test-result" class="test-result"></span>
+      </div>
+
+      <fieldset>
+        <legend>Agendamento</legend>
+        <div class="grid two">
+          <label>Frequência
+            <select id="job-preset">
+              <option value="0 * * * *">A cada hora</option>
+              <option value="0 */6 * * *">A cada 6 horas</option>
+              <option value="0 2 * * *" selected>Diário às 02:00</option>
+              <option value="0 3 * * 0">Semanal (domingo 03:00)</option>
+              <option value="0 4 1 * *">Mensal (dia 1 às 04:00)</option>
+              <option value="custom">Personalizado (cron)</option>
+            </select>
+          </label>
+          <label>Expressão cron
+            <input id="job-schedule" value="0 2 * * *" />
+            <small class="muted" id="cron-hint"></small>
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="job-enabled" checked /> Job ativo</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Destino no host</legend>
+        <label>Subpasta dentro do volume de backups
+          <input id="job-subdir" placeholder="producao/loja" />
+          <small class="muted" id="dest-hint"></small>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Formato e retenção</legend>
+        <div class="grid three">
+          <label>Formato
+            <select id="job-format">
+              <option value="custom">custom (.dump, recomendado)</option>
+              <option value="plain">plain (.sql)</option>
+              <option value="tar">tar (.tar)</option>
+            </select>
+          </label>
+          <label>Compressão (0-9)
+            <input id="job-compression" type="number" min="0" max="9" value="6" />
+          </label>
+          <label>Versão do pg_dump
+            <select id="job-pgversion"><option value="auto">detectar automaticamente</option></select>
+          </label>
+        </div>
+        <label class="check" id="gzip-wrap"><input type="checkbox" id="job-gzip" checked /> Compactar .sql com gzip</label>
+        <div class="grid three">
+          <label>Manter últimos N arquivos
+            <input id="job-keepcount" type="number" min="0" value="7" />
+            <small class="muted">0 = ilimitado</small>
+          </label>
+          <label>Apagar após N dias
+            <input id="job-keepdays" type="number" min="0" value="0" />
+            <small class="muted">0 = nunca apagar por idade</small>
+          </label>
+          <label>Tempo limite (min)
+            <input id="job-timeout" type="number" min="1" value="120" />
+          </label>
+        </div>
+      </fieldset>
+
+      <details class="advanced">
+        <summary>Opções avançadas do pg_dump</summary>
+        <div class="grid two">
+          <label class="check"><input type="checkbox" id="job-noowner" checked /> --no-owner</label>
+          <label class="check"><input type="checkbox" id="job-noacl" checked /> --no-acl</label>
+          <label class="check"><input type="checkbox" id="job-clean" /> --clean --if-exists</label>
+          <label class="check"><input type="checkbox" id="job-create" /> --create</label>
+          <label class="check"><input type="checkbox" id="job-schemaonly" /> --schema-only</label>
+          <label class="check"><input type="checkbox" id="job-dataonly" /> --data-only</label>
+        </div>
+        <div class="grid two">
+          <label>Somente estes schemas
+            <input id="job-schemas" placeholder="public, vendas" />
+          </label>
+          <label>Excluir tabelas
+            <input id="job-exclude" placeholder="logs, sessoes" />
+          </label>
+        </div>
+        <label>Argumentos extras
+          <input id="job-extra" placeholder="--exclude-table-data=auditoria" />
+        </label>
+      </details>
+
+      <p class="error" id="job-error"></p>
+      <footer class="modal-foot">
+        <button type="button" class="btn ghost" data-close="job-modal">Cancelar</button>
+        <button type="submit" class="btn primary" id="btn-save">Salvar</button>
+      </footer>
+    </form>
+  </div>
+</div>
+
+<div class="modal hidden" id="files-modal">
+  <div class="modal-card">
+    <header class="modal-head">
+      <h3 id="files-title">Arquivos</h3>
+      <button class="icon-btn" data-close="files-modal">✕</button>
+    </header>
+    <div class="modal-body">
+      <p class="muted mono" id="files-dir"></p>
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Arquivo</th><th>Tamanho</th><th>Data</th><th></th></tr></thead>
+          <tbody id="files-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toasts" class="toasts"></div>
+<script src="app.js"></script>
+</body>
+</html>
