@@ -1,7 +1,6 @@
 services:
   pg-backup:
-    build: .
-    image: pg-backup:1.0.0
+    image: pajeritmia/pg-backup:latest
     container_name: pg-backup
     restart: unless-stopped
     ports:
